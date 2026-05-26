@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FALCON-HUD // Tactical Flight Visor</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <!-- Custom styling stylesheet -->
+    <link rel="stylesheet" href="/static/hud.css">
+</head>
+<body class="theme-cyan">
+    <!-- Boot-up initialization overlay -->
+    <div id="boot-overlay" class="boot-screen">
+        <div class="boot-terminal">
+            <div class="boot-glitch" data-text="FALCON-HUD">FALCON-HUD</div>
+            <div class="boot-version">SYSTEM VERSION 4.0.98c-ALPHA</div>
+            <div class="boot-log-container">
+                <div class="boot-log-line">INIT_SYSTEM: LOAD CORE LIBRARIES... <span class="text-success">OK</span></div>
+                <div class="boot-log-line">INIT_AI: DEPLOYING YOLOv8 INFERENCE PIPELINE... <span class="text-success">OK</span></div>
+                <div class="boot-log-line">INIT_COMMS: ATTEMPTING LINK TO MULTIROTOR SIMULATOR...</div>
+                <div id="boot-status" class="boot-log-line text-warning">SCANNING SIMULATOR IP (127.0.0.1:14550)...</div>
+            </div>
+            <button id="boot-btn" class="boot-button" disabled>INITIALIZING INTERFACE...</button>
+        </div>
+    </div>
+
+    <!-- Main HUD Helmet Layout -->
+    <div class="hud-container">
+        <!-- Scanlines and Helmet Vignette overlay for maximum sci-fi depth -->
+        <div class="vignette"></div>
+        <div class="scanlines"></div>
+        <div class="glitch-bar"></div>
+
+        <!-- Master Viewport Rendering Canvas -->
+        <canvas id="camera-canvas" class="hud-background"></canvas>
+        <div class="hud-overlay"></div>
+
+        <!-- Dynamic Vector Overlay SVG Layer (smooth 60fps HUD graphics) -->
+        <svg id="hud-svg" class="hud-vector-overlay" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+            <!-- Center Crosshair and Pitch ladder grouped together -->
+            <g id="pitch-gimbal" transform="translate(960, 540)">
+                <!-- Moving Artificial Horizon bar -->
+                <line x1="-300" y1="0" x2="-80" y2="0" stroke="currentColor" stroke-width="2" stroke-dasharray="8 4" opacity="0.6"/>
+                <line x1="80" y1="0" x2="300" y2="0" stroke="currentColor" stroke-width="2" stroke-dasharray="8 4" opacity="0.6"/>
+                
+                <!-- Central Circular reticle -->
+                <circle cx="0" cy="0" r="15" fill="none" stroke="currentColor" stroke-width="2" />
+                <circle cx="0" cy="0" r="2" fill="currentColor" />
+                
+                <!-- Pitch ladder marks (re-positioned dynamically by JS) -->
+                <g id="pitch-ladder"></g>
+            </g>
+
+            <!-- Fixed Reticle Static Indicators -->
+            <path d="M 960 480 L 960 500" stroke="currentColor" stroke-width="2" opacity="0.8"/>
+            <path d="M 960 600 L 960 580" stroke="currentColor" stroke-width="2" opacity="0.8"/>
+            <path d="M 900 540 L 920 540" stroke="currentColor" stroke-width="2" opacity="0.8"/>
+            <path d="M 1020 540 L 1000 540" stroke="currentColor" stroke-width="2" opacity="0.8"/>
+
+            <!-- Scrolling Horizontal Compass Tape (drawn by JS on transform) -->
+            <g id="compass-tape-group" transform="translate(960, 80)">
+                <!-- Compass Mask to keep elements inside bounds -->
+                <rect x="-400" y="-30" width="800" height="50" fill="none" stroke="currentColor" stroke-width="1" opacity="0.2"/>
+                <g id="compass-scale"></g>
+                <!-- Compass current heading marker pointer -->
+                <polygon points="0,25 -8,15 8,15" fill="currentColor"/>
+            </g>
+
+            <!-- Dynamic Bounding Boxes and lock reticles will be appended here by Javascript -->
+            <g id="hud-targets-group"></g>
+            
+            <!-- Safe Landing Zone scanning meshes and holographic pads -->
+            <g id="hud-landing-group"></g>
+        </svg>
+
+        <!-- HTML GLASSMORPHISM MODULES -->
+
+        <div class="hud-panel panel-top-left">
+            <div class="panel-header">FLIGHT TELEMETRY</div>
+            <div class="telemetry-grid">
+                <div class="tel-item">
+                    <span class="label">SPEED</span>
+                    <div class="value-wrap">
+                        <span id="tel-speed" class="value">00.0</span>
+                        <span class="unit">M/S</span>
+                    </div>
+                </div>
+                <div class="tel-item">
+                    <span class="label">ALTITUDE</span>
+                    <div class="value-wrap">
+                        <span id="tel-alt" class="value">00.0</span>
+                        <span class="unit">M</span>
+                    </div>
+                </div>
+                <div class="tel-item">
+                    <span class="label">PITCH</span>
+                    <div class="value-wrap">
+                        <span id="tel-pitch" class="value">0.0°</span>
+                    </div>
+                </div>
+                <div class="tel-item">
+                    <span class="label">ROLL</span>
+                    <div class="value-wrap">
+                        <span id="tel-roll" class="value">0.0°</span>
+                    </div>
+                </div>
+            </div>
+            <div class="telemetry-bar-wrap">
+                <div class="bar-fill" id="speed-indicator-bar" style="width: 0%;"></div>
+            </div>
+        </div>
+
+        <!-- Left Margin: Speed Tape -->
+        <div class="hud-scale speed-scale-container">
+            <div class="scale-window">
+                <div id="speed-tape" class="scale-tape"></div>
+            </div>
+            <div class="scale-value-box">
+                <span id="speed-value">0</span>
+            </div>
+        </div>
+
+        <!-- Right Margin: Altitude Tape -->
+        <div class="hud-scale altitude-scale-container">
+            <div class="scale-window">
+                <div id="altitude-tape" class="scale-tape"></div>
+            </div>
+            <div class="scale-value-box">
+                <span id="alt-value">0</span>
+            </div>
+        </div>
+
+        <!-- Bottom Left Panel: Diagnostic Logs -->
+        <div class="hud-panel panel-bottom-left">
+            <div class="panel-header">DIAGNOSTIC LOGS</div>
+            <div id="log-console" class="log-stream">
+                <div>[00:00:01] INTERFACE INITIALIZED SUCCESSFULLY.</div>
+                <div>[00:00:02] AWAITING STREAM CONNECTIVITY...</div>
+            </div>
+            <div class="system-status-indicator">
+                <span class="status-dot pulsing"></span> SYSTEM LINK: <span id="system-link-text" class="text-warning">CONNECTING...</span>
+            </div>
+        </div>
+
+        <!-- Bottom Panel Center: Warning Messages -->
+        <div id="alert-banner" class="alert-banner-hidden">
+            <div class="alert-content">
+                <div class="alert-icon">⚠️</div>
+                <div class="alert-msg-wrap">
+                    <div class="alert-title">SYSTEM ALERT</div>
+                    <div id="alert-message" class="alert-msg">COLLISION THREAT IMMINENT</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Right Panel: Sweeping Circular Radar -->
+        <div class="hud-panel panel-bottom-right">
+            <div class="panel-header">TACTICAL SENSOR SWEEP</div>
+            <div class="radar-container">
+                <div class="radar-grid">
+                    <!-- Dynamic radar sweeps and tracked target pins -->
+                    <div class="radar-sweep"></div>
+                    <div id="radar-targets"></div>
+                </div>
+            </div>
+            <div class="radar-legend">
+                <span>RNG: 100M</span>
+                <span>MODE: AUTO-LNK</span>
+            </div>
+        </div>
+
+        <!-- Top Right Panel: Control panel & Presets -->
+        <div class="hud-panel panel-top-right">
+            <div class="panel-header">VISOR LINK SETTINGS</div>
+            <div class="control-group">
+                <label>HUD COGNITIVE PRESETS</label>
+                <div class="preset-buttons">
+                    <button class="btn-preset active" onclick="changeTheme('cyan')">CYBER</button>
+                    <button class="btn-preset" onclick="changeTheme('amber')">STARK</button>
+                    <button class="btn-preset" onclick="changeTheme('green')">STEALTH</button>
+                    <button class="btn-preset" onclick="changeTheme('red')">ALARM</button>
+                </div>
+            </div>
+            <div class="control-row">
+                <span>WEAPONS LOCK SYS:</span>
+                <button id="btn-weapons" class="btn-toggle text-danger" onclick="toggleWeaponsSys()">OFFLINE</button>
+            </div>
+            <div class="control-row">
+                <span>VISOR AUDIO ENG:</span>
+                <button id="btn-audio" class="btn-toggle text-success" onclick="toggleAudioEngine()">ACTIVE</button>
+            </div>
+            <div class="control-row">
+                <span>SLZ SCAN RADAR:</span>
+                <button id="btn-slz" class="btn-toggle text-danger" onclick="toggleSLZScan()">OFFLINE</button>
+            </div>
+            <div class="control-row">
+                <span>COGNITIVE MODE:</span>
+                <span id="detector-mode-badge" class="mode-badge">MOCK SIMULATOR</span>
+            </div>
+        </div>
+    </div>
+    
+    <script src="/static/hud.js"></script>
+</body>
+</html>
